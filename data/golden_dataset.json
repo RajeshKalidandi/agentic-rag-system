@@ -1,0 +1,86 @@
+{
+  "dataset_id": "golden_v1",
+  "created_at": "2026-03-01T00:00:00Z",
+  "queries": [
+    {
+      "id": "q001",
+      "query": "What is the capital of France?",
+      "expected_answer": "Paris",
+      "expected_sources": [],
+      "tags": ["factual", "geography", "easy"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "q002",
+      "query": "Calculate 15 * 23 + 7",
+      "expected_answer": "352",
+      "expected_sources": [],
+      "tags": ["math", "calculator", "easy"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "q003",
+      "query": "What is the speed of light in vacuum?",
+      "expected_answer": "299,792,458 meters per second",
+      "expected_sources": [],
+      "tags": ["factual", "physics", "easy"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "q004",
+      "query": "Who wrote the play Romeo and Juliet?",
+      "expected_answer": "William Shakespeare",
+      "expected_sources": [],
+      "tags": ["factual", "literature", "easy"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "q005",
+      "query": "What is the largest planet in our solar system?",
+      "expected_answer": "Jupiter",
+      "expected_sources": [],
+      "tags": ["factual", "astronomy", "easy"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "q006",
+      "query": "Calculate (100 - 25) * 4 / 5",
+      "expected_answer": "60",
+      "expected_sources": [],
+      "tags": ["math", "calculator", "medium"],
+      "difficulty": "medium"
+    },
+    {
+      "id": "q007",
+      "query": "What is the chemical formula for water?",
+      "expected_answer": "H2O",
+      "expected_sources": [],
+      "tags": ["factual", "chemistry", "easy"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "q008",
+      "query": "In what year did World War II end?",
+      "expected_answer": "1945",
+      "expected_sources": [],
+      "tags": ["factual", "history", "easy"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "q009",
+      "query": "What is the square root of 144?",
+      "expected_answer": "12",
+      "expected_sources": [],
+      "tags": ["math", "calculator", "easy"],
+      "difficulty": "easy"
+    },
+    {
+      "id": "q010",
+      "query": "Who painted the Mona Lisa?",
+      "expected_answer": "Leonardo da Vinci",
+      "expected_sources": [],
+      "tags": ["factual", "art", "easy"],
+      "difficulty": "easy"
+    }
+  ]
+}

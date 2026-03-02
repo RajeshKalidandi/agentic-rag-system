@@ -1,0 +1,253 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+env:
+  PYTHON_VERSION: '3.11'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Python ${{ env.PYTHON_VERSION }}
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+
+    - name: Install Poetry
+      uses: snok/install-poetry@v1
+      with:
+        version: latest
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Load cached dependencies
+      id: cached-poetry-dependencies
+      uses: actions/cache@v3
+      with:
+        path: .venv
+        key: venv-${{ runner.os }}-${{ hashFiles('**/poetry.lock') }}
+
+    - name: Install dependencies
+      if: steps.cached-poetry-dependencies.outputs.cache-hit != 'true'
+      run: poetry install --no-interaction --no-root
+
+    - name: Install project
+      run: poetry install --no-interaction
+
+    - name: Run linting
+      run: |
+        poetry run black --check src tests
+        poetry run isort --check-only src tests
+        poetry run mypy src
+
+    - name: Run tests with coverage
+      env:
+        OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        REDIS_URL: redis://localhost:6379/0
+      run: |
+        poetry run pytest --cov=src --cov-report=xml --cov-report=term -v
+
+    - name: Upload coverage to Codecov
+      uses: codecov/codecov-action@v3
+      with:
+        file: ./coverage.xml
+        fail_ci_if_error: false
+
+  evaluation:
+    runs-on: ubuntu-latest
+    needs: test
+    
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Python ${{ env.PYTHON_VERSION }}
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+
+    - name: Install Poetry
+      uses: snok/install-poetry@v1
+      with:
+        version: latest
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Load cached dependencies
+      id: cached-poetry-dependencies
+      uses: actions/cache@v3
+      with:
+        path: .venv
+        key: venv-${{ runner.os }}-${{ hashFiles('**/poetry.lock') }}
+
+    - name: Install dependencies
+      if: steps.cached-poetry-dependencies.outputs.cache-hit != 'true'
+      run: poetry install --no-interaction --no-root
+
+    - name: Install project
+      run: poetry install --no-interaction
+
+    - name: Run evaluation harness
+      env:
+        OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        REDIS_URL: redis://localhost:6379/0
+      run: |
+        poetry run python -m src.eval --dataset data/golden_dataset.json --output reports/eval_report.json --verbose
+
+    - name: Upload evaluation report
+      uses: actions/upload-artifact@v4
+      with:
+        name: evaluation-report
+        path: reports/eval_report.json
+
+    - name: CI gates - Check metrics
+      env:
+        OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      run: |
+        poetry run python << 'EOF'
+        import json
+        import sys
+
+        # Load current report
+        with open('reports/eval_report.json') as f:
+            report = json.load(f)
+
+        # Define baseline thresholds
+        baseline = {
+            'faithfulness': 0.90,
+            'answer_relevance': 0.85,
+            'p95_latency_ms': 3000,
+            'avg_cost_usd': 0.10,
+            'hallucination_rate': 0.05
+        }
+
+        metrics = report.get('metrics', {})
+        failures = []
+
+        # Check faithfulness (must not drop > 5%)
+        baseline_faith = baseline['faithfulness']
+        current_faith = metrics.get('faithfulness', 0)
+        faith_threshold = 0.95 * baseline_faith
+        if current_faith < faith_threshold:
+            failures.append(f"❌ FAITHFULNESS REGRESSION: {current_faith:.3f} < {faith_threshold:.3f}")
+        else:
+            print(f"✓ Faithfulness: {current_faith:.3f} >= {faith_threshold:.3f}")
+
+        # Check answer relevance (must not drop > 5%)
+        baseline_rel = baseline['answer_relevance']
+        current_rel = metrics.get('answer_relevance', 0)
+        rel_threshold = 0.95 * baseline_rel
+        if current_rel < rel_threshold:
+            failures.append(f"❌ RELEVANCE REGRESSION: {current_rel:.3f} < {rel_threshold:.3f}")
+        else:
+            print(f"✓ Answer Relevance: {current_rel:.3f} >= {rel_threshold:.3f}")
+
+        # Check latency (must not increase > 20%)
+        baseline_p95 = baseline['p95_latency_ms']
+        current_p95 = metrics.get('p95_latency_ms', 0)
+        latency_threshold = 1.20 * baseline_p95
+        if current_p95 > latency_threshold:
+            failures.append(f"❌ LATENCY REGRESSION: {current_p95}ms > {latency_threshold}ms")
+        else:
+            print(f"✓ P95 Latency: {current_p95}ms <= {latency_threshold}ms")
+
+        # Check cost (must not increase > 15%)
+        baseline_cost = baseline['avg_cost_usd']
+        current_cost = metrics.get('avg_cost_usd', 0)
+        cost_threshold = 1.15 * baseline_cost
+        if current_cost > cost_threshold:
+            failures.append(f"❌ COST REGRESSION: ${current_cost:.4f} > ${cost_threshold:.4f}")
+        else:
+            print(f"✓ Average Cost: ${current_cost:.4f} <= ${cost_threshold:.4f}")
+
+        # Check hallucination rate (must not exceed 5%)
+        max_hallucination = baseline['hallucination_rate']
+        current_hall = metrics.get('hallucination_rate', 0)
+        if current_hall > max_hallucination:
+            failures.append(f"❌ HALLUCINATION RATE TOO HIGH: {current_hall:.3f} > {max_hallucination:.3f}")
+        else:
+            print(f"✓ Hallucination Rate: {current_hall:.3f} <= {max_hallucination:.3f}")
+
+        # Print summary
+        print("\n" + "=" * 60)
+        if failures:
+            print("CI GATES FAILED!")
+            for failure in failures:
+                print(failure)
+            sys.exit(1)
+        else:
+            print("✅ ALL CI GATES PASSED!")
+            print("=" * 60)
+        EOF
+
+  docker-build:
+    runs-on: ubuntu-latest
+    needs: test
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+
+    - name: Build Docker image
+      uses: docker/build-push-action@v5
+      with:
+        context: .
+        file: ./docker/Dockerfile
+        push: false
+        tags: rag-agent:latest
+        cache-from: type=gha
+        cache-to: type=gha,mode=max
+
+    - name: Test Docker image
+      run: |
+        docker run -d --name rag-test -p 8000:8000 -e OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }} rag-agent:latest
+        sleep 10
+        curl -f http://localhost:8000/health || (docker logs rag-test && exit 1)
+        docker stop rag-test
+        docker rm rag-test
+
+    - name: Check image size
+      run: |
+        SIZE=$(docker images rag-agent:latest --format "{{.Size}}")
+        echo "Docker image size: $SIZE"
+        # Convert to MB and check if under 1GB (1000MB)
+        SIZE_MB=$(docker images rag-agent:latest --format "{{.Size}}" | sed 's/MB//' | sed 's/GB/*1000/' | bc)
+        if [ $SIZE_MB -gt 1000 ]; then
+          echo "❌ Image size $SIZE exceeds 1GB limit"
+          exit 1
+        fi
+        echo "✓ Image size is under 1GB"
