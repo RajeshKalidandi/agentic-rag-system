@@ -1,4 +1,4 @@
-# Rajesh - Agentic RAG System
+# Agentic RAG System
 
 A production-grade Agentic RAG (Retrieval-Augmented Generation) system with hybrid retrieval, agent routing, reflection loops, and full observability.
 
